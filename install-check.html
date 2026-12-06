@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ToolLens · проверка установки</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0;background:radial-gradient(900px 600px at 50% -10%,#132a55,transparent 60%),#050817;color:#e7f1ff;
+       font:15px/1.5 "Segoe UI",system-ui,sans-serif;padding:20px}
+  h1{font-size:20px;margin:0 0 4px}
+  p.sub{margin:0 0 16px;color:#9cb2d6;font-size:13px}
+  .card{background:rgba(16,28,54,.72);border:1px solid rgba(125,170,255,.2);border-radius:16px;padding:14px;margin-bottom:10px}
+  .row{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid rgba(125,170,255,.1);font-size:13px}
+  .row:first-child{border-top:0}
+  .row .st{width:20px;flex:0 0 auto;font-weight:700}
+  .ok{color:#6ff0bd}.bad{color:#ff9db1}.warn{color:#ffd493}
+  code{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#9fe8ff}
+  a{color:#8fe3ff}
+  .hint{color:#9cb2d6;font-size:12px;margin-top:8px;line-height:1.5}
+</style>
+</head>
+<body>
+<h1>Проверка установки ToolLens</h1>
+<p class="sub">Откройте эту страницу по адресу GitHub Pages — она покажет, всё ли готово для установки на телефон.</p>
+<div class="card" id="out"><div class="row">Проверяю…</div></div>
+<div class="card">
+  <div style="font-size:13px"><b>Как установить</b></div>
+  <div class="hint">
+    Android · Chrome: меню ⋮ → «Установить приложение».<br>
+    iPhone · Safari: кнопка «Поделиться» → «На экран „Домой“».<br>
+    После установки приложение работает офлайн.
+  </div>
+</div>
+<script>
+(async function () {
+  const rows = [];
+  const out = document.getElementById("out");
+  const add = (ok, text, extra) => {
+    rows.push({ ok, text, extra });
+    out.innerHTML = rows.map(r =>
+      `<div class="row"><span class="st ${r.ok === true ? "ok" : r.ok === "warn" ? "warn" : "bad"}">${r.ok === true ? "✓" : r.ok === "warn" ? "!" : "✕"}</span>` +
+      `<span>${r.text}${r.extra ? ` <code>${r.extra}</code>` : ""}</span></div>`).join("");
+  };
+  const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("таймаут")), ms))]);
+
+  add(location.protocol === "https:" ? true : "warn", "Протокол", location.protocol);
+  add(!!navigator.serviceWorker, "Поддержка service worker", navigator.serviceWorker ? "" : "нет");
+
+  let man = null;
+  try {
+    const res = await timeout(fetch("manifest.json", { cache: "no-store" }), 5000);
+    const ct = res.headers.get("content-type") || "";
+    man = await res.json();
+    add(/json/.test(ct), "Манифест доступен", ct || "без типа");
+    add(!!(man && man.start_url), "start_url", man ? man.start_url : "—");
+    add(man && man.display === "standalone" ? true : "warn", "Режим отображения", man ? man.display : "—");
+  } catch (e) {
+    add(false, "Манифест не читается", e.message);
+  }
+
+  if (man && man.icons) {
+    for (const ic of man.icons.slice(0, 3)) {
+      try {
+        const r = await timeout(fetch(ic.src, { method: "HEAD" }), 5000);
+        add(r.ok, "Иконка " + ic.sizes, r.ok ? "" : "HTTP " + r.status);
+      } catch (e) { add(false, "Иконка " + ic.sizes, "нет доступа"); }
+    }
+  }
+
+  try {
+    await timeout(fetch("index.html", { method: "HEAD" }), 5000);
+    add(true, "index.html доступен", "");
+  } catch (e) { add(false, "index.html недоступен", e.message); }
+
+  if (navigator.serviceWorker) {
+    try {
+      const reg = await timeout(navigator.serviceWorker.register("sw.js"), 6000);
+      add(true, "Service worker зарегистрирован", "");
+      await timeout(new Promise(r => setTimeout(r, 1500)), 3000).catch(() => {});
+      add(!!reg.active, "Service worker активен", reg.active ? "" : "обновите страницу");
+      add(!!navigator.serviceWorker.controller, "Страница под контролем SW", navigator.serviceWorker.controller ? "" : "обновите страницу");
+    } catch (e) {
+      add("warn", "Service worker не активировался", e.message);
+    }
+  }
+
+  try {
+    const cache = await timeout(caches.open("toollens-osint-v2.3.1"), 4000);
+    const keys = await timeout(cache.keys(), 4000);
+    add(keys.length >= 5, "Файлы в кэше", keys.length + " шт.");
+  } catch (e) { add("warn", "Кэш ещё не создан", "появится после первого запуска"); }
+
+  add(true, "Проверка завершена", "");
+})();
+</script>
+</body>
+</html>
